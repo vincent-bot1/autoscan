@@ -1,0 +1,176 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  html {
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: #070a10;
+    color: #e2e8f0;
+    font-family: var(--font-body);
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    touch-action: manipulation;
+  }
+
+  button, a, select, input {
+    touch-action: manipulation;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
+
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+    font-feature-settings: 'tnum' on, 'zero' on;
+  }
+
+  /* Sleek custom scrollbars for terminal and data lists */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #090d15;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #1e293b;
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #334155;
+  }
+}
+
+/* Precision automotive glass panel style */
+.gauge-bezel {
+  background: radial-gradient(circle at 50% 50%, #0d1424 0%, #080c16 85%, #05080f 100%);
+  box-shadow: 
+    inset 0 1px 1px rgba(255, 255, 255, 0.08),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.7),
+    0 10px 30px -10px rgba(0, 0, 0, 0.8),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.panel-card {
+  background: #0d121d;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.5);
+}
+
+.panel-card-hover {
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.panel-card-hover:hover {
+  border-color: rgba(6, 182, 212, 0.3);
+  box-shadow: 0 8px 30px -4px rgba(0, 0, 0, 0.7), 0 0 20px -2px rgba(6, 182, 212, 0.1);
+}
+
+/* High-Contrast Daylight / Sunlight Cockpit Theme */
+html[data-theme="daylight"] body {
+  background-color: #eef2f6;
+  color: #0f172a;
+}
+
+html[data-theme="daylight"] .bg-\[\#070a10\] {
+  background-color: #eef2f6 !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="daylight"] .bg-\[\#0d121d\] {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 2px 12px -2px rgba(15, 23, 42, 0.1) !important;
+}
+
+html[data-theme="daylight"] .bg-\[\#080d16\],
+html[data-theme="daylight"] .bg-\[\#080d16\]\/95 {
+  background-color: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+}
+
+html[data-theme="daylight"] .text-white,
+html[data-theme="daylight"] .text-slate-100,
+html[data-theme="daylight"] .text-slate-200 {
+  color: #0f172a !important;
+}
+
+html[data-theme="daylight"] .text-slate-300,
+html[data-theme="daylight"] .text-slate-400 {
+  color: #334155 !important;
+}
+
+html[data-theme="daylight"] .text-slate-500 {
+  color: #475569 !important;
+}
+
+html[data-theme="daylight"] .text-cyan-400,
+html[data-theme="daylight"] .text-cyan-300 {
+  color: #0e7490 !important;
+}
+
+html[data-theme="daylight"] .text-emerald-400,
+html[data-theme="daylight"] .text-emerald-300 {
+  color: #047857 !important;
+}
+
+html[data-theme="daylight"] .text-amber-300,
+html[data-theme="daylight"] .text-amber-400 {
+  color: #b45309 !important;
+}
+
+html[data-theme="daylight"] .border-white\/\[0\.07\],
+html[data-theme="daylight"] .border-white\/\[0\.08\],
+html[data-theme="daylight"] .border-white\/\[0\.06\],
+html[data-theme="daylight"] .border-white\/\[0\.04\] {
+  border-color: #cbd5e1 !important;
+}
+
+html[data-theme="daylight"] .bg-slate-800 {
+  background-color: #e2e8f0 !important;
+}
+
+html[data-theme="daylight"] .bg-slate-900 {
+  background-color: #cbd5e1 !important;
+}

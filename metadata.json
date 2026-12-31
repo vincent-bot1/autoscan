@@ -1,0 +1,6 @@
+{
+  "name": "AutoScan Pro - Automotive OBD-II Diagnostic & Telemetry",
+  "description": "Cross-platform automotive diagnostics application connecting to ELM327 Wi-Fi adapters over raw TCP sockets. Streams live PIDs, decodes DTCs and freeze frames, features AI-powered repair guides, and clears ECU codes with safety interlocks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

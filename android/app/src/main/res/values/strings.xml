@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AutoScan Pro</string>
+    <string name="title_activity_main">AutoScan Pro</string>
+    <string name="package_name">com.autoscanpro.obd2</string>
+    <string name="custom_url_scheme">com.autoscanpro.obd2</string>
+</resources>
