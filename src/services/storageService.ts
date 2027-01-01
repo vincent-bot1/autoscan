@@ -4,6 +4,7 @@
  */
 
 import {
+  AlertLogEntry,
   AppSettings,
   CustomPidDefinition,
   DriveLogSession,
@@ -25,6 +26,7 @@ const CUSTOM_PIDS_KEY = 'autoscan_custom_pids_v1';
 const MAINTENANCE_KEY = 'autoscan_maintenance_v1';
 const DRIVE_LOGS_KEY = 'autoscan_drive_logs_v1';
 const FUEL_LOGS_KEY = 'autoscan_fuel_logs_v1';
+const ALERT_LOGS_KEY = 'autoscan_alert_logs_v1';
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   unitSystem: 'imperial',
@@ -455,7 +457,7 @@ export class StorageService {
     return JSON.stringify(
       {
         exportedAt: new Date().toISOString(),
-        appVersion: '2.1',
+        appVersion: '2.2',
         settings: this.getSettings(),
         vehicles: this.getVehicles(),
         activeVehicleId: this.getActiveVehicle().id,
@@ -465,6 +467,7 @@ export class StorageService {
         dynoRuns: this.getDynoRuns(),
         driveLogs: this.getDriveLogs(),
         fuelFillUps: this.getFuelFillUps(),
+        alertLogs: this.getAlertLogs(),
       },
       null,
       2
@@ -476,6 +479,7 @@ export class StorageService {
     sessionsImported: number;
     driveLogsImported: number;
     fuelFillUpsImported: number;
+    alertLogsImported: number;
   } {
     const parsed = JSON.parse(jsonText);
     if (!parsed || !Array.isArray(parsed.vehicles) || parsed.vehicles.length === 0) {
@@ -496,12 +500,14 @@ export class StorageService {
     if (Array.isArray(parsed.dynoRuns)) this.setItem(DYNO_RUNS_KEY, JSON.stringify(parsed.dynoRuns));
     if (Array.isArray(parsed.driveLogs)) this.setItem(DRIVE_LOGS_KEY, JSON.stringify(parsed.driveLogs));
     if (Array.isArray(parsed.fuelFillUps)) this.setItem(FUEL_LOGS_KEY, JSON.stringify(parsed.fuelFillUps));
+    if (Array.isArray(parsed.alertLogs)) this.setItem(ALERT_LOGS_KEY, JSON.stringify(parsed.alertLogs));
 
     return {
       vehiclesImported: parsed.vehicles.length,
       sessionsImported: Array.isArray(parsed.sessions) ? parsed.sessions.length : 0,
       driveLogsImported: Array.isArray(parsed.driveLogs) ? parsed.driveLogs.length : 0,
       fuelFillUpsImported: Array.isArray(parsed.fuelFillUps) ? parsed.fuelFillUps.length : 0,
+      alertLogsImported: Array.isArray(parsed.alertLogs) ? parsed.alertLogs.length : 0,
     };
   }
 
@@ -699,6 +705,70 @@ export class StorageService {
         f.totalCost.toFixed(2),
         f.fullTank ? 'Yes' : 'Partial',
         f.notes || '',
+      ]
+        .map(v => this.escapeCsvCell(v))
+        .join(',')
+    );
+    return [headers.join(','), ...rows].join('\n');
+  }
+
+  // --- Timestamped Driving Alert History Log ---
+  public getAlertLogs(vehicleId?: string): AlertLogEntry[] {
+    try {
+      const raw = this.getItem(ALERT_LOGS_KEY);
+      const list: AlertLogEntry[] = raw ? JSON.parse(raw) : [];
+      const sorted = [...list].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+      return vehicleId ? sorted.filter(a => a.vehicleId === vehicleId) : sorted;
+    } catch {
+      return [];
+    }
+  }
+
+  public logAlertEvent(entry: AlertLogEntry): AlertLogEntry[] {
+    const list = this.getAlertLogs();
+    // Deduplicate bursts of the same alert kind for the same vehicle within 60 seconds
+    const entryTime = new Date(entry.timestamp).getTime();
+    const isDuplicate = list.some(
+      existing =>
+        existing.vehicleId === entry.vehicleId &&
+        existing.kind === entry.kind &&
+        Math.abs(entryTime - new Date(existing.timestamp).getTime()) < 60000
+    );
+    if (!isDuplicate) {
+      list.unshift(entry);
+      this.setItem(ALERT_LOGS_KEY, JSON.stringify(list.slice(0, 150)));
+    }
+    return this.getAlertLogs(entry.vehicleId);
+  }
+
+  public acknowledgeAlert(id: string, vehicleId?: string): AlertLogEntry[] {
+    const list = this.getAlertLogs().map(a => (a.id === id ? { ...a, acknowledged: true } : a));
+    this.setItem(ALERT_LOGS_KEY, JSON.stringify(list));
+    return this.getAlertLogs(vehicleId);
+  }
+
+  public clearAlertLogs(vehicleId?: string): AlertLogEntry[] {
+    if (!vehicleId) {
+      this.setItem(ALERT_LOGS_KEY, JSON.stringify([]));
+      return [];
+    }
+    const remaining = this.getAlertLogs().filter(a => a.vehicleId !== vehicleId);
+    this.setItem(ALERT_LOGS_KEY, JSON.stringify(remaining));
+    return [];
+  }
+
+  public exportAlertLogsToCsv(vehicleId?: string): string {
+    const headers = ['Timestamp', 'Vehicle ID', 'Severity', 'Type', 'Title', 'Measured', 'Threshold', 'Acknowledged'];
+    const rows = this.getAlertLogs(vehicleId).map(a =>
+      [
+        a.timestamp,
+        a.vehicleId,
+        a.severity,
+        a.kind,
+        a.title,
+        a.measuredValue,
+        a.thresholdValue,
+        a.acknowledged ? 'Yes' : 'No',
       ]
         .map(v => this.escapeCsvCell(v))
         .join(',')

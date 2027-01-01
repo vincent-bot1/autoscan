@@ -10,6 +10,8 @@ import { convertDistanceKm, convertTempC, distanceUnitLabel, tempUnitLabel } fro
 import { ScanDiffCard } from '../components/ScanDiffCard';
 import { FuelLogPanel } from '../components/FuelLogPanel';
 import { FleetHealthMatrix } from '../components/FleetHealthMatrix';
+import { AlertHistoryPanel } from '../components/AlertHistoryPanel';
+import { decryptBackupJson, encryptBackupJson, isEncryptedBackupText } from '../utils/backupCrypto';
 import {
   AlertTriangle,
   Car,
@@ -24,6 +26,7 @@ import {
   CheckCircle2,
   Download,
   Upload,
+  Lock,
 } from 'lucide-react';
 
 interface HistoryViewProps {
@@ -47,6 +50,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   const [odometerInput, setOdometerInput] = useState<string>('');
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupVersion, setBackupVersion] = useState(0);
+  const [cryptoMode, setCryptoMode] = useState<'none' | 'encrypt' | 'decrypt'>('none');
+  const [backupPassphrase, setBackupPassphrase] = useState('');
+  const [pendingEncryptedText, setPendingEncryptedText] = useState<string | null>(null);
+  const [cryptoBusy, setCryptoBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // New vehicle form state
@@ -139,20 +146,71 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     setBackupMessage('Full garage JSON backup downloaded.');
   };
 
+  const handleExportEncryptedBackup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCryptoBusy(true);
+    try {
+      const json = sharedStorage.exportFullGarageBackupJson();
+      const encrypted = await encryptBackupJson(json, backupPassphrase);
+      const blob = new Blob([encrypted], { type: 'application/json;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `autoscan_garage_backup_${Date.now()}.enc.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setBackupMessage('Encrypted AES-256 garage backup downloaded.');
+      setBackupPassphrase('');
+      setCryptoMode('none');
+    } catch (err: unknown) {
+      setBackupMessage(err instanceof Error ? err.message : 'Failed to encrypt backup.');
+    } finally {
+      setCryptoBusy(false);
+    }
+  };
+
+  const applyRestoredJson = (plainJson: string) => {
+    const res = sharedStorage.importGarageBackupJson(plainJson);
+    loadData();
+    setBackupVersion(v => v + 1);
+    onSelectVehicle(sharedStorage.getActiveVehicle());
+    setBackupMessage(
+      `Restored ${res.vehiclesImported} vehicles, ${res.sessionsImported} scans, ${res.fuelFillUpsImported} fuel logs, ${res.driveLogsImported} drive logs, and ${res.alertLogsImported} alerts.`
+    );
+  };
+
+  const handleDecryptAndRestore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingEncryptedText) return;
+    setCryptoBusy(true);
+    try {
+      const plainJson = await decryptBackupJson(pendingEncryptedText, backupPassphrase);
+      applyRestoredJson(plainJson);
+      setPendingEncryptedText(null);
+      setBackupPassphrase('');
+      setCryptoMode('none');
+    } catch (err: unknown) {
+      setBackupMessage(err instanceof Error ? err.message : 'Failed to decrypt backup.');
+    } finally {
+      setCryptoBusy(false);
+    }
+  };
+
   const handleImportJsonBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       const text = typeof reader.result === 'string' ? reader.result : '';
+      if (isEncryptedBackupText(text)) {
+        setPendingEncryptedText(text);
+        setBackupPassphrase('');
+        setCryptoMode('decrypt');
+        setBackupMessage('Encrypted backup detected. Enter your passphrase to restore.');
+        return;
+      }
       try {
-        const res = sharedStorage.importGarageBackupJson(text);
-        loadData();
-        setBackupVersion(v => v + 1);
-        onSelectVehicle(sharedStorage.getActiveVehicle());
-        setBackupMessage(
-          `Restored ${res.vehiclesImported} vehicles, ${res.sessionsImported} scans, ${res.fuelFillUpsImported} fuel logs, and ${res.driveLogsImported} drive logs.`
-        );
+        applyRestoredJson(text);
       } catch (err: unknown) {
         setBackupMessage(err instanceof Error ? err.message : 'Invalid backup JSON file.');
       }
@@ -308,6 +366,18 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           </button>
 
           <button
+            onClick={() => {
+              setBackupPassphrase('');
+              setCryptoMode(prev => (prev === 'encrypt' ? 'none' : 'encrypt'));
+            }}
+            className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/[0.08] text-xs font-semibold transition-colors"
+            title="Export AES-256 Encrypted Backup"
+          >
+            <Lock className="w-4 h-4 text-amber-400" />
+            <span>Encrypted</span>
+          </button>
+
+          <button
             onClick={() => fileInputRef.current?.click()}
             className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/[0.08] text-xs font-semibold transition-colors"
           >
@@ -341,6 +411,44 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         </div>
       )}
 
+      {cryptoMode !== 'none' && (
+        <form
+          onSubmit={e => void (cryptoMode === 'encrypt' ? handleExportEncryptedBackup(e) : handleDecryptAndRestore(e))}
+          className="p-3.5 rounded-xl bg-[#0d121d] border border-amber-500/30 flex flex-wrap items-center gap-2.5 text-xs"
+        >
+          <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+          <span className="text-slate-200 font-semibold">
+            {cryptoMode === 'encrypt' ? 'Encrypt Backup:' : 'Decrypt Backup:'}
+          </span>
+          <input
+            type="password"
+            value={backupPassphrase}
+            onChange={e => setBackupPassphrase(e.target.value)}
+            placeholder="Passphrase (min 4 chars)"
+            className="flex-1 min-w-[180px] min-h-[36px] px-3 rounded-lg bg-[#080d16] border border-white/[0.1] text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+            autoFocus
+          />
+          <button
+            type="submit"
+            disabled={cryptoBusy || backupPassphrase.trim().length < 4}
+            className="min-h-[36px] px-3.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 disabled:opacity-50 text-slate-950 font-bold text-xs"
+          >
+            {cryptoBusy ? 'Working...' : cryptoMode === 'encrypt' ? 'Download .enc.json' : 'Unlock & Restore'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCryptoMode('none');
+              setBackupPassphrase('');
+              setPendingEncryptedText(null);
+            }}
+            className="min-h-[36px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs"
+          >
+            Cancel
+          </button>
+        </form>
+      )}
+
       {/* Multi-Vehicle Fleet Health Triage Matrix */}
       <FleetHealthMatrix
         vehicles={vehicles}
@@ -350,6 +458,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         onSelectVehicle={onSelectVehicle}
         revision={backupVersion}
       />
+
+      {/* Timestamped Alert & Threshold Event Log */}
+      <AlertHistoryPanel vehicleId={activeVehicle.id} revision={backupVersion} />
 
       {/* Vehicle Profile Switcher */}
       <div className="p-4 bg-[#0d121d] rounded-2xl border border-white/[0.07] shadow-xl space-y-3">

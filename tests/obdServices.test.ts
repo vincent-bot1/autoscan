@@ -26,6 +26,11 @@ import {
   evaluatePidFormula,
 } from '../src/utils/units';
 import {
+  decryptBackupJson,
+  encryptBackupJson,
+  isEncryptedBackupText,
+} from '../src/utils/backupCrypto';
+import {
   getApiBaseUrl,
   getPlatformLabel,
   isNativeAndroid,
@@ -606,6 +611,76 @@ describe('Backup Restore Integrity', () => {
     parsed.activeVehicleId = 'veh-does-not-exist';
     storage.importGarageBackupJson(JSON.stringify(parsed));
     assert.equal(storage.getActiveVehicle().id, parsed.vehicles[0].id);
+  });
+});
+
+describe('Encrypted Backups & Alert History Log', () => {
+  it('encrypts and decrypts garage backup JSON with Web Crypto AES-256-GCM and rejects wrong passphrases', async () => {
+    const sample = JSON.stringify({ vehicles: [{ id: 'v1', make: 'Toyota' }], secret: 'garage-data' });
+    const encrypted = await encryptBackupJson(sample, 'my-secret-pass');
+    assert.equal(isEncryptedBackupText(encrypted), true);
+    assert.equal(isEncryptedBackupText(sample), false);
+    const decrypted = await decryptBackupJson(encrypted, 'my-secret-pass');
+    assert.equal(decrypted, sample);
+    await assert.rejects(() => decryptBackupJson(encrypted, 'wrong-pass'), /Wrong passphrase/);
+  });
+
+  it('deduplicates alert bursts within 60 seconds, acknowledges, exports CSV, and round-trips in backup', () => {
+    const storage = new StorageService();
+    storage.clearAlertLogs('veh-001');
+    const baseTime = new Date('2027-01-01T12:00:00.000Z').toISOString();
+    const soonTime = new Date('2027-01-01T12:00:30.000Z').toISOString();
+    const laterTime = new Date('2027-01-01T12:02:00.000Z').toISOString();
+
+    storage.logAlertEvent({
+      id: 'a-1',
+      vehicleId: 'veh-001',
+      kind: 'coolant',
+      severity: 'Warning',
+      title: 'High Coolant Temperature',
+      measuredValue: '107°C',
+      thresholdValue: '105°C',
+      timestamp: baseTime,
+      acknowledged: false,
+    });
+    storage.logAlertEvent({
+      id: 'a-2',
+      vehicleId: 'veh-001',
+      kind: 'coolant',
+      severity: 'Warning',
+      title: 'High Coolant Temperature',
+      measuredValue: '108°C',
+      thresholdValue: '105°C',
+      timestamp: soonTime,
+      acknowledged: false,
+    });
+    storage.logAlertEvent({
+      id: 'a-3',
+      vehicleId: 'veh-001',
+      kind: 'coolant',
+      severity: 'Critical',
+      title: 'High Coolant Temperature',
+      measuredValue: '112°C',
+      thresholdValue: '105°C',
+      timestamp: laterTime,
+      acknowledged: false,
+    });
+
+    const list = storage.getAlertLogs('veh-001');
+    assert.equal(list.length, 2);
+    storage.acknowledgeAlert('a-3', 'veh-001');
+    assert.equal(storage.getAlertLogs('veh-001').find(a => a.id === 'a-3')?.acknowledged, true);
+
+    const csv = storage.exportAlertLogsToCsv('veh-001');
+    assert.match(csv, /Timestamp,Vehicle ID,Severity/);
+    assert.match(csv, /High Coolant Temperature/);
+
+    const backup = storage.exportFullGarageBackupJson();
+    storage.clearAlertLogs('veh-001');
+    assert.equal(storage.getAlertLogs('veh-001').length, 0);
+    const restored = storage.importGarageBackupJson(backup);
+    assert.equal(restored.alertLogsImported, 2);
+    storage.clearAlertLogs('veh-001');
   });
 });
 

@@ -26,6 +26,7 @@ import { resolveApiUrl, triggerHapticFeedback } from './services/nativeAndroidBr
 import { Navigation, ActiveTab } from './components/Navigation';
 import { ScenarioSelector } from './components/ScenarioSelector';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { MiniTelemetryStrip } from './components/MiniTelemetryStrip';
 
 const ConnectView = React.lazy(() => import('./views/ConnectView').then(m => ({ default: m.ConnectView })));
 const DashboardView = React.lazy(() => import('./views/DashboardView').then(m => ({ default: m.DashboardView })));
@@ -35,14 +36,28 @@ const HistoryView = React.lazy(() => import('./views/HistoryView').then(m => ({ 
 
 const VALID_TABS: readonly ActiveTab[] = ['connect', 'dashboard', 'diagnostics', 'ai-assistant', 'history'];
 
+function getInitialSharedDtc(): string {
+  if (typeof window === 'undefined') return '';
+  const params = new URLSearchParams(window.location.search);
+  const raw = [params.get('dtc'), params.get('text'), params.get('title')].filter(Boolean).join(' ').trim();
+  if (!raw) return '';
+  const matchedCodes = raw.toUpperCase().match(/\b[PCBU][0-3][0-9A-F]{3}\b/g);
+  return matchedCodes && matchedCodes.length > 0 ? Array.from(new Set(matchedCodes)).join(', ') : raw.slice(0, 60);
+}
+
 function getInitialTabFromUrl(): ActiveTab {
   if (typeof window === 'undefined') return 'dashboard';
-  const param = new URLSearchParams(window.location.search).get('tab');
-  return param && VALID_TABS.includes(param as ActiveTab) ? (param as ActiveTab) : 'dashboard';
+  const params = new URLSearchParams(window.location.search);
+  const param = params.get('tab');
+  if (param && VALID_TABS.includes(param as ActiveTab)) return param as ActiveTab;
+  if (params.get('dtc') || params.get('text') || params.get('title')) return 'ai-assistant';
+  return 'dashboard';
 }
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>(getInitialTabFromUrl);
+  const [sharedDtcInput] = useState<string>(getInitialSharedDtc);
+  const [unackedAlertCount, setUnackedAlertCount] = useState<number>(0);
   const [connectionConfig, setConnectionConfig] = useState<ConnectionConfig>(sharedElmClient.getConfig());
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
   const [statusMessage, setStatusMessage] = useState<string>('Ready to connect to ELM327 Wi-Fi adapter');
@@ -97,6 +112,66 @@ export default function App() {
       document.documentElement.setAttribute('data-theme', appSettings.theme || 'dark');
     }
   }, [appSettings.theme]);
+
+  // Auto-record threshold violations into timestamped alert log (deduplicated per 60s)
+  useEffect(() => {
+    if (connectionState !== 'connected') return;
+    const now = new Date().toISOString();
+    const maxTrim = appSettings.maxFuelTrimAbsPct ?? 15;
+    if (telemetry.coolantTemp >= appSettings.coolantAlertC) {
+      sharedStorage.logAlertEvent({
+        id: `alert-coolant-${Date.now()}`,
+        vehicleId: activeVehicle.id,
+        kind: 'coolant',
+        severity: telemetry.coolantTemp >= appSettings.coolantAlertC + 6 ? 'Critical' : 'Warning',
+        title: 'High Coolant Temperature',
+        measuredValue: `${telemetry.coolantTemp}°C`,
+        thresholdValue: `${appSettings.coolantAlertC}°C`,
+        timestamp: now,
+        acknowledged: false,
+      });
+    }
+    if (telemetry.batteryVoltage > 0 && telemetry.batteryVoltage < appSettings.lowVoltageThresholdV) {
+      sharedStorage.logAlertEvent({
+        id: `alert-volt-${Date.now()}`,
+        vehicleId: activeVehicle.id,
+        kind: 'voltage',
+        severity: telemetry.batteryVoltage < 11.2 ? 'Critical' : 'Warning',
+        title: 'Low System Voltage',
+        measuredValue: `${telemetry.batteryVoltage.toFixed(1)}V`,
+        thresholdValue: `${appSettings.lowVoltageThresholdV.toFixed(1)}V`,
+        timestamp: now,
+        acknowledged: false,
+      });
+    }
+    if (Math.abs(telemetry.ltft1) >= maxTrim) {
+      sharedStorage.logAlertEvent({
+        id: `alert-trim-${Date.now()}`,
+        vehicleId: activeVehicle.id,
+        kind: 'fuel-trim',
+        severity: Math.abs(telemetry.ltft1) >= maxTrim + 5 ? 'Critical' : 'Warning',
+        title: telemetry.ltft1 > 0 ? 'Lean Fuel Trim Drift' : 'Rich Fuel Trim Drift',
+        measuredValue: `${telemetry.ltft1 > 0 ? '+' : ''}${telemetry.ltft1}%`,
+        thresholdValue: `±${maxTrim}%`,
+        timestamp: now,
+        acknowledged: false,
+      });
+    }
+    if (telemetry.milActive) {
+      sharedStorage.logAlertEvent({
+        id: `alert-mil-${Date.now()}`,
+        vehicleId: activeVehicle.id,
+        kind: 'mil',
+        severity: 'Critical',
+        title: 'Check Engine MIL Active',
+        measuredValue: `${telemetry.dtcCount} DTC${telemetry.dtcCount === 1 ? '' : 's'}`,
+        thresholdValue: '0 DTCs',
+        timestamp: now,
+        acknowledged: false,
+      });
+    }
+    setUnackedAlertCount(sharedStorage.getAlertLogs(activeVehicle.id).filter(a => !a.acknowledged).length);
+  }, [connectionState, telemetry, appSettings, activeVehicle.id]);
 
   const refreshDiagnosticsState = useCallback(async () => {
     const [act, pend, perm] = await Promise.all([
@@ -382,6 +457,17 @@ export default function App() {
           isEmulator={connectionConfig.useEmulator}
         />
 
+        {/* Compact live status strip when viewing other tabs */}
+        {activeTab !== 'dashboard' && (
+          <MiniTelemetryStrip
+            telemetry={telemetry}
+            settings={appSettings}
+            isConnected={connectionState === 'connected'}
+            alertCount={unackedAlertCount}
+            onOpenDashboard={() => setActiveTab('dashboard')}
+          />
+        )}
+
         {/* Code-Split View Routing */}
         <React.Suspense
           fallback={
@@ -457,6 +543,7 @@ export default function App() {
             vehicle={activeVehicle}
             freezeFrame={freezeFrame}
             telemetry={telemetry}
+            initialDtcInput={sharedDtcInput}
           />
         )}
 

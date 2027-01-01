@@ -23,6 +23,7 @@ import { PrePurchaseScorecard } from '../components/PrePurchaseScorecard';
 import { DriveCycleCoach } from '../components/DriveCycleCoach';
 import { BatteryLoadTestWizard } from '../components/BatteryLoadTestWizard';
 import { FuelTrimTestWizard } from '../components/FuelTrimTestWizard';
+import { MultiModuleScanner } from '../components/MultiModuleScanner';
 import {
   convertDistanceKm,
   convertPressureKpa,
@@ -597,6 +598,14 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Multi-Module Vehicle CAN Topology Scan (ECM / TCM / ABS / SRS / BCM) */}
+      <MultiModuleScanner
+        activeDTCs={activeDTCs}
+        pendingDTCs={pendingDTCs}
+        isEmulator={isEmulator}
+        onAnalyzeWithAi={onAnalyzeWithAi}
+      />
 
       {/* Mode 04 Safety Interlock Modal */}
       <ClearDtcModal

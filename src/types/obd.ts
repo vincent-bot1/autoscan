@@ -331,6 +331,32 @@ export interface FuelTrimDiagnosis {
   deltaPct: number;
 }
 
+export type AlertEventKind = 'coolant' | 'voltage' | 'fuel-trim' | 'mil' | 'rpm';
+
+export interface AlertLogEntry {
+  id: string;
+  vehicleId: string;
+  kind: AlertEventKind;
+  severity: 'Warning' | 'Critical';
+  title: string;
+  measuredValue: string;
+  thresholdValue: string;
+  timestamp: string;
+  acknowledged: boolean;
+}
+
+export interface EcuModuleResult {
+  id: 'ecm' | 'tcm' | 'abs' | 'srs' | 'bcm';
+  name: string;
+  shortName: string;
+  address: string;
+  status: 'ok' | 'fault' | 'no-response';
+  latencyMs: number;
+  dtcCount: number;
+  sampleCodes: string[];
+  notes: string;
+}
+
 export type DashboardPreset = 'daily' | 'towing' | 'track';
 
 export interface AppSettings {

@@ -84,6 +84,31 @@ export default defineConfig(() => {
               icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
           ],
+          screenshots: [
+            {
+              src: '/screenshots/mobile-dashboard.jpg',
+              sizes: '768x1376',
+              type: 'image/jpeg',
+              form_factor: 'narrow',
+              label: 'Live mobile OBD-II gauges, coolant, battery, and fuel trim cockpit',
+            },
+            {
+              src: '/screenshots/desktop-cockpit.jpg',
+              sizes: '1376x768',
+              type: 'image/jpeg',
+              form_factor: 'wide',
+              label: 'Widescreen automotive telemetry dashboard with fuel trims and multi-PID cards',
+            },
+          ],
+          share_target: {
+            action: '/',
+            method: 'GET',
+            params: {
+              title: 'title',
+              text: 'text',
+              url: 'url',
+            },
+          },
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],

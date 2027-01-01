@@ -38,6 +38,7 @@ interface AiMechanicViewProps {
   vehicle: VehicleProfile;
   freezeFrame?: FreezeFrameData;
   telemetry: LiveTelemetryPIDs;
+  initialDtcInput?: string;
 }
 
 export const AiMechanicView: React.FC<AiMechanicViewProps> = ({
@@ -49,9 +50,16 @@ export const AiMechanicView: React.FC<AiMechanicViewProps> = ({
   vehicle,
   freezeFrame,
   telemetry,
+  initialDtcInput = '',
 }) => {
   const [selectedTab, setSelectedTab] = useState<'root_causes' | 'multimeter' | 'diy_guide' | 'drive_cycle' | 'recalls'>('root_causes');
-  const [customCodesInput, setCustomCodesInput] = useState('');
+  const [customCodesInput, setCustomCodesInput] = useState(initialDtcInput);
+
+  React.useEffect(() => {
+    if (initialDtcInput) {
+      setCustomCodesInput(initialDtcInput);
+    }
+  }, [initialDtcInput]);
 
   // Interactive Repair Checklist State (persisted per vehicle + active DTCs)
   const checklistKey = activeReport
