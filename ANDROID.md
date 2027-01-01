@@ -4,9 +4,10 @@ AutoScan Pro includes a complete **Capacitor Android** project (`android/`) alon
 
 ## Architecture on Android
 
-- **Native Local Wi-Fi OBD-II Socket (`ElmTcpBridgePlugin.java`)**: When compiled as an Android APK, `ELM327Client` automatically detects the Capacitor Android runtime and opens raw `java.net.Socket` TCP connections directly from the Android device to your ELM327 Wi-Fi adapter (default `192.168.0.10:35000`). This works completely offline even when your phone's Wi-Fi is connected to an isolated car `WiFi_OBDII` hotspot without internet access.
+- **Native Local Wi-Fi OBD-II Socket (`ElmTcpBridgePlugin.java`)**: When compiled as an Android APK, `ELM327Client` automatically detects the Capacitor Android runtime and opens a persistent raw `java.net.Socket` TCP connection directly to your ELM327 Wi-Fi adapter (default `192.168.0.10:35000`). The plugin explicitly binds sockets to the active Wi-Fi `Network` so Android 9+ routes traffic to offline `WiFi_OBDII` adapters instead of cellular data, reuses the socket for fast polling, and automatically retries once on dropped connections.
+- **Hardware & System Permissions (`AndroidManifest.xml`)**: Preconfigured with Android 12+ Bluetooth LE permissions (`BLUETOOTH_SCAN` with `neverForLocation`, `BLUETOOTH_CONNECT`), legacy Bluetooth/location permissions for Android 11 and below, `VIBRATE`, `WAKE_LOCK`, and optional `bluetooth_le` / `usb.host` / `wifi` feature declarations.
 - **Cloud AI Backend Configuration**: AI repair synthesis (`/api/ai/diagnose`, `/api/ai/chat`) resolves against the configurable **Cloud AI Backend URL** in the **Connect** tab (or `VITE_API_BASE_URL` at build time), with built-in offline SAE diagnostic fallbacks if internet is unavailable.
-- **Network Security & Permissions**: `AndroidManifest.xml` and `network_security_config.xml` configure Wi-Fi/network permissions and allow cleartext local-subnet communication to ELM327 adapters.
+- **Network Security & Dark Cockpit Chrome**: `network_security_config.xml` allows local-subnet cleartext traffic to ELM327 adapters, and `MainActivity.java` locks light status/navigation icons over the `#080d16` cockpit theme (target SDK 36, min SDK 24).
 
 ## Option 1: Build Debug APK Locally (Android SDK + JDK 17+)
 

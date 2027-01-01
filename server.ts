@@ -770,10 +770,36 @@ export class ErrorOverlay extends HTMLElement {}
 `);
     });
 
+    // Ensure direct /sw.js probes (e.g. PWABuilder, Lighthouse) receive JS instead of Vite SPA HTML
+    app.get('/sw.js', (_req, res, next) => {
+      const swCandidates = [
+        path.resolve(process.cwd(), 'dist', 'sw.js'),
+        path.resolve(process.cwd(), 'dev-dist', 'sw.js'),
+      ];
+      const swFile = swCandidates.find(p => fs.existsSync(p));
+      if (swFile) {
+        res.set({
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Service-Worker-Allowed': '/',
+          'Cache-Control': 'no-cache',
+        });
+        return res.sendFile(swFile);
+      }
+      next();
+    });
+
+    // Provide /manifest.json alias for legacy PWA scanners
+    app.get('/manifest.json', (_req, res) => {
+      res.redirect(302, '/manifest.webmanifest');
+    });
+
     app.use(vite.middlewares);
 
     app.use('*', async (req, res, next) => {
       const url = req.originalUrl;
+      if (/\.(js|css|json|webmanifest|png|jpg|jpeg|svg|ico|woff2?)$/i.test(url.split('?')[0])) {
+        return res.status(404).end();
+      }
       try {
         const indexPath = path.resolve(process.cwd(), 'index.html');
         if (fs.existsSync(indexPath)) {
@@ -790,8 +816,39 @@ export class ErrorOverlay extends HTMLElement {}
     });
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
+
+    // Provide /manifest.json alias pointing to built manifest.webmanifest
+    app.get('/manifest.json', (_req, res) => {
+      const manifestPath = path.resolve(distPath, 'manifest.webmanifest');
+      if (fs.existsSync(manifestPath)) {
+        res.set({
+          'Content-Type': 'application/manifest+json; charset=utf-8',
+          'Cache-Control': 'no-cache',
+        });
+        return res.sendFile(manifestPath);
+      }
+      res.status(404).end();
+    });
+
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('sw.js')) {
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            res.setHeader('Service-Worker-Allowed', '/');
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (filePath.endsWith('.webmanifest')) {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
+
+    app.get('*', (req, res) => {
+      if (/\.(js|css|json|webmanifest|png|jpg|jpeg|svg|ico|woff2?)$/i.test(req.path)) {
+        return res.status(404).end();
+      }
       res.sendFile(path.resolve(distPath, 'index.html'));
     });
   }

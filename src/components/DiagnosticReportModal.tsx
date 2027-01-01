@@ -5,7 +5,6 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import QRCode from 'qrcode';
 import {
   AIDiagnosticReport,
   DTCFault,
@@ -77,6 +76,7 @@ export const DiagnosticReportModal: React.FC<DiagnosticReportModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    let cancelled = false;
     const summaryText = [
       `AutoScan Pro Report`,
       `${vehicle.year} ${vehicle.make} ${vehicle.model}`,
@@ -88,13 +88,23 @@ export const DiagnosticReportModal: React.FC<DiagnosticReportModalProps> = ({
       `Date: ${new Date().toISOString().slice(0, 10)}`,
     ].join('\n');
 
-    QRCode.toDataURL(summaryText, {
-      width: 148,
-      margin: 1,
-      color: { dark: '#0f172a', light: '#f8fafc' },
-    })
-      .then(url => setQrDataUrl(url))
-      .catch(() => setQrDataUrl(''));
+    import('qrcode')
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(summaryText, {
+          width: 148,
+          margin: 1,
+          color: { dark: '#0f172a', light: '#f8fafc' },
+        })
+      )
+      .then(url => {
+        if (!cancelled) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, vehicle, detectedProtocol, totalDtcCount, activeDTCs, pendingDTCs, permanentDTCs, readiness, telemetry.batteryVoltage]);
 
   if (!isOpen) return null;

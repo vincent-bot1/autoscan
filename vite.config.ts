@@ -24,12 +24,22 @@ export default defineConfig(() => {
           short_name: 'AutoScan Pro',
           description:
             'Mobile automotive OBD-II diagnostic and live telemetry scanner with offline DTC database, freeze-frame analysis, and AI repair guidance.',
+          dir: 'ltr',
+          lang: 'en',
           theme_color: '#080d16',
           background_color: '#070a10',
           display: 'standalone',
+          display_override: ['window-controls-overlay', 'standalone', 'minimal-ui'],
           orientation: 'portrait-primary',
           start_url: '/',
           scope: '/',
+          prefer_related_applications: false,
+          launch_handler: {
+            client_mode: 'navigate-existing',
+          },
+          edge_side_panel: {
+            preferred_width: 420,
+          },
           categories: ['utilities', 'productivity'],
           icons: [
             {
@@ -51,10 +61,37 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Live Telemetry',
+              short_name: 'Telemetry',
+              description: 'Open real-time RPM, speed, coolant, and fuel trim gauges',
+              url: '/?tab=dashboard',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Run Fault Scan',
+              short_name: 'Fault Scan',
+              description: 'Scan ECU trouble codes, Mode $06, and smog readiness',
+              url: '/?tab=diagnostics',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'AI Copilot',
+              short_name: 'AI Help',
+              description: 'Open guided repair diagnosis and recall checks',
+              url: '/?tab=ai-assistant',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//],
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/api\//, /^\/manifest\./, /^\/sw\.js$/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

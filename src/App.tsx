@@ -33,8 +33,16 @@ const DiagnosticsView = React.lazy(() => import('./views/DiagnosticsView').then(
 const AiMechanicView = React.lazy(() => import('./views/AiMechanicView').then(m => ({ default: m.AiMechanicView })));
 const HistoryView = React.lazy(() => import('./views/HistoryView').then(m => ({ default: m.HistoryView })));
 
+const VALID_TABS: readonly ActiveTab[] = ['connect', 'dashboard', 'diagnostics', 'ai-assistant', 'history'];
+
+function getInitialTabFromUrl(): ActiveTab {
+  if (typeof window === 'undefined') return 'dashboard';
+  const param = new URLSearchParams(window.location.search).get('tab');
+  return param && VALID_TABS.includes(param as ActiveTab) ? (param as ActiveTab) : 'dashboard';
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(getInitialTabFromUrl);
   const [connectionConfig, setConnectionConfig] = useState<ConnectionConfig>(sharedElmClient.getConfig());
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
   const [statusMessage, setStatusMessage] = useState<string>('Ready to connect to ELM327 Wi-Fi adapter');

@@ -106,6 +106,7 @@ export class ELM327Client {
   private isPollingActive: boolean = false;
   private pollingIntervalMs: number = 180;
   private pollCycleIndex: number = 0;
+  private unsupportedPids: Set<string> = new Set();
 
   constructor(customConfig?: Partial<ConnectionConfig>) {
     if (customConfig) {
@@ -312,6 +313,8 @@ export class ELM327Client {
     }
 
     const mode = this.getEffectiveTransport();
+    this.unsupportedPids.clear();
+    this.pollCycleIndex = 0;
     const targetDesc =
       mode === 'simulator'
         ? 'Virtual ECU Simulator'
@@ -471,9 +474,12 @@ export class ELM327Client {
       try {
         await this.sendCommand('ATRV', 1500);
       } catch {
+        const mode = this.getEffectiveTransport();
         this.logTerminal('ERR', 'Heartbeat ping timed out. Lost connection to adapter.');
         this.disconnect();
-        this.scheduleReconnect();
+        if (mode === 'wifi' || mode === 'simulator') {
+          this.scheduleReconnect();
+        }
       }
     }, this.config.heartbeatIntervalMs);
   }
@@ -494,7 +500,12 @@ export class ELM327Client {
 
     this.bleTransport.disconnect();
     void this.serialTransport.disconnect();
+    if (isNativeAndroid()) {
+      void nativeElmTcpBridge.disconnect();
+    }
     this.isPollingActive = false;
+    this.unsupportedPids.clear();
+    this.pollCycleIndex = 0;
     this.clearCommandQueue('Connection closed');
     this.setState('disconnected', 'Disconnected from ELM327');
     this.logTerminal('INFO', 'Disconnected from ELM327 adapter');
@@ -679,14 +690,10 @@ export class ELM327Client {
       const ltft1 = this.parseTrim(await this.sendCommand('0107', 1000));
 
       let mafAirFlow = this.latestTelemetry.mafAirFlow ?? 4.5;
-      try {
-        mafAirFlow = this.parseMaf(await this.sendCommand('0110', 800));
-      } catch {}
+      mafAirFlow = await this.pollOptionalPid('0110', 800, mafAirFlow, res => this.parseMaf(res));
 
       let o2Voltage1 = this.latestTelemetry.o2Voltage1 ?? 0.45;
-      try {
-        o2Voltage1 = this.parseO2(await this.sendCommand('0114', 800));
-      } catch {}
+      o2Voltage1 = await this.pollOptionalPid('0114', 800, o2Voltage1, res => this.parseO2(res));
 
       let coolantTemp = this.latestTelemetry.coolantTemp;
       let fuelLevel = this.latestTelemetry.fuelLevel;
@@ -711,18 +718,10 @@ export class ELM327Client {
 
       if (this.pollCycleIndex <= 2 || this.pollCycleIndex % 2 === 0) {
         fuelLevel = this.parseFuelLevel(await this.sendCommand('012F', 1000));
-        try {
-          intakeManifoldPressure = this.parseMapKpa(await this.sendCommand('010B', 800));
-        } catch {}
-        try {
-          timingAdvance = this.parseTimingAdvance(await this.sendCommand('010E', 800));
-        } catch {}
-        try {
-          intakeAirTemp = this.parseIntakeAirTemp(await this.sendCommand('010F', 800));
-        } catch {}
-        try {
-          fuelRailPressure = this.parseFuelRailPressure(await this.sendCommand('0123', 800));
-        } catch {}
+        intakeManifoldPressure = await this.pollOptionalPid('010B', 800, intakeManifoldPressure, res => this.parseMapKpa(res));
+        timingAdvance = await this.pollOptionalPid('010E', 800, timingAdvance, res => this.parseTimingAdvance(res));
+        intakeAirTemp = await this.pollOptionalPid('010F', 800, intakeAirTemp, res => this.parseIntakeAirTemp(res));
+        fuelRailPressure = await this.pollOptionalPid('0123', 800, fuelRailPressure, res => this.parseFuelRailPressure(res));
       }
 
       const telemetry: LiveTelemetryPIDs = {
@@ -751,6 +750,26 @@ export class ELM327Client {
       return telemetry;
     } catch {
       return this.latestTelemetry;
+    }
+  }
+
+  private async pollOptionalPid<T>(
+    cmd: string,
+    timeoutMs: number,
+    fallback: T,
+    parser: (res: string) => T
+  ): Promise<T> {
+    if (this.unsupportedPids.has(cmd)) return fallback;
+    try {
+      const raw = await this.sendCommand(cmd, timeoutMs);
+      const upper = raw.toUpperCase().trim();
+      if (upper.includes('NO DATA') || upper === '?') {
+        this.unsupportedPids.add(cmd);
+        return fallback;
+      }
+      return parser(raw);
+    } catch {
+      return fallback;
     }
   }
 

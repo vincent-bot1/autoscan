@@ -21,6 +21,7 @@ import { TripComputer } from '../components/TripComputer';
 import { PerformanceDyno } from '../components/PerformanceDyno';
 import { WindshieldHudModal } from '../components/WindshieldHudModal';
 import { DriveRecorder } from '../components/DriveRecorder';
+import { DownloadAppCard } from '../components/PWAInstallButton';
 import {
   Gauge,
   Thermometer,
@@ -973,6 +974,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Install / Download App Card (auto-hides when already installed) */}
+      <DownloadAppCard />
 
       <WindshieldHudModal
         isOpen={isHudOpen}

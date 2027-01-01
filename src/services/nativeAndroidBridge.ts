@@ -29,6 +29,7 @@ export interface ElmTcpBridgePlugin {
     command: string;
     timeoutMs?: number;
   }): Promise<ElmTcpBridgeCommandResult>;
+  disconnect(): Promise<{ success: boolean }>;
 }
 
 const ElmTcpBridge = registerPlugin<ElmTcpBridgePlugin>('ElmTcpBridge');
@@ -71,19 +72,24 @@ export function getPlatformLabel(): 'android-native' | 'ios-native' | 'web' {
 }
 
 export function getApiBaseUrl(): string {
-  const envUrl =
-    typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE_URL
-      ? String((import.meta as any).env.VITE_API_BASE_URL).trim()
-      : '';
+  const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
+  const envUrl = env?.VITE_API_BASE_URL ? String(env.VITE_API_BASE_URL).trim() : '';
 
-  if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
-    const saved = window.localStorage.getItem(API_BASE_STORAGE_KEY);
-    if (saved && saved.trim()) {
-      return saved.trim().replace(/\/+$/, '');
+  try {
+    if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+      const saved = window.localStorage.getItem(API_BASE_STORAGE_KEY);
+      if (saved && saved.trim()) {
+        const cleaned = saved.trim().replace(/\/+$/, '');
+        if (/^https?:\/\//i.test(cleaned)) {
+          return cleaned;
+        }
+      }
     }
+  } catch {
+    // Restricted storage context (e.g. sandboxed iframe / private mode)
   }
 
-  if (envUrl) {
+  if (envUrl && /^https?:\/\//i.test(envUrl)) {
     return envUrl.replace(/\/+$/, '');
   }
 
@@ -95,14 +101,23 @@ export function getApiBaseUrl(): string {
 }
 
 export function setApiBaseUrl(url: string): void {
-  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return;
-  }
-  const cleaned = url.trim().replace(/\/+$/, '');
-  if (!cleaned) {
-    window.localStorage.removeItem(API_BASE_STORAGE_KEY);
-  } else {
-    window.localStorage.setItem(API_BASE_STORAGE_KEY, cleaned);
+  try {
+    if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
+      return;
+    }
+    const cleaned = url.trim().replace(/\/+$/, '');
+    if (!cleaned) {
+      window.localStorage.removeItem(API_BASE_STORAGE_KEY);
+    } else if (/^https?:\/\//i.test(cleaned)) {
+      window.localStorage.setItem(API_BASE_STORAGE_KEY, cleaned);
+    } else {
+      throw new Error('Server URL must start with http:// or https://');
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('Server URL must')) {
+      throw err;
+    }
+    // Ignore storage SecurityError/QuotaExceededError in restricted contexts
   }
 }
 
@@ -123,6 +138,13 @@ export const nativeElmTcpBridge = {
     timeoutMs = 3000
   ): Promise<ElmTcpBridgeCommandResult> {
     return ElmTcpBridge.sendCommand({ host, port, command, timeoutMs });
+  },
+  async disconnect(): Promise<void> {
+    try {
+      await ElmTcpBridge.disconnect();
+    } catch {
+      // Non-fatal on web or uninitialized bridge
+    }
   },
 };
 

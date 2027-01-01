@@ -567,3 +567,45 @@ describe('Diagnostic Wizards, Scan Diff & Fuel Fill-Up Economy', () => {
   });
 });
 
+describe('ELM327Client Optional PID Backoff', () => {
+  it('skips optional PIDs returning NO DATA until disconnect resets the cache', async () => {
+    const client = new ELM327Client();
+    const calls: string[] = [];
+    const origSend = client.sendCommand.bind(client);
+    client.sendCommand = async (cmd: string, timeoutMs?: number) => {
+      calls.push(cmd);
+      if (cmd === '0110' || cmd === '0123') return 'NO DATA';
+      if (cmd === '0114') return '?';
+      return origSend(cmd, timeoutMs);
+    };
+
+    await client.pollCoreTelemetry();
+    const firstPassUnsupportedCount = calls.filter(c => c === '0110' || c === '0114' || c === '0123').length;
+    assert.equal(firstPassUnsupportedCount, 3);
+
+    calls.length = 0;
+    await client.pollCoreTelemetry();
+    const secondPassUnsupportedCount = calls.filter(c => c === '0110' || c === '0114' || c === '0123').length;
+    assert.equal(secondPassUnsupportedCount, 0);
+
+    client.disconnect();
+    calls.length = 0;
+    await client.pollCoreTelemetry();
+    const afterDisconnectCount = calls.filter(c => c === '0110' || c === '0114' || c === '0123').length;
+    assert.equal(afterDisconnectCount, 3);
+    client.disconnect();
+  });
+});
+
+describe('Backup Restore Integrity', () => {
+  it('rejects empty vehicle arrays and falls back dangling activeVehicleId', () => {
+    const storage = new StorageService();
+    assert.throws(() => storage.importGarageBackupJson(JSON.stringify({ vehicles: [] })), /Invalid AutoScan Pro backup/);
+    const orig = storage.exportFullGarageBackupJson();
+    const parsed = JSON.parse(orig);
+    parsed.activeVehicleId = 'veh-does-not-exist';
+    storage.importGarageBackupJson(JSON.stringify(parsed));
+    assert.equal(storage.getActiveVehicle().id, parsed.vehicles[0].id);
+  });
+});
+

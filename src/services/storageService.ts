@@ -478,11 +478,17 @@ export class StorageService {
     fuelFillUpsImported: number;
   } {
     const parsed = JSON.parse(jsonText);
-    if (!parsed || !Array.isArray(parsed.vehicles)) {
+    if (!parsed || !Array.isArray(parsed.vehicles) || parsed.vehicles.length === 0) {
       throw new Error('Invalid AutoScan Pro backup file.');
     }
     this.setItem(VEHICLES_KEY, JSON.stringify(parsed.vehicles));
-    if (parsed.activeVehicleId) this.setItem(ACTIVE_VEHICLE_KEY, parsed.activeVehicleId);
+    const hasMatchingActive =
+      typeof parsed.activeVehicleId === 'string' &&
+      parsed.vehicles.some((v: { id?: string }) => v?.id === parsed.activeVehicleId);
+    const nextActiveId = hasMatchingActive ? parsed.activeVehicleId : parsed.vehicles[0]?.id;
+    if (typeof nextActiveId === 'string' && nextActiveId) {
+      this.setItem(ACTIVE_VEHICLE_KEY, nextActiveId);
+    }
     if (Array.isArray(parsed.sessions)) this.setItem(SESSIONS_KEY, JSON.stringify(parsed.sessions));
     if (parsed.settings) this.saveSettings(parsed.settings);
     if (Array.isArray(parsed.customPids)) this.setItem(CUSTOM_PIDS_KEY, JSON.stringify(parsed.customPids));

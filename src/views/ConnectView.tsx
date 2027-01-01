@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import { ConnectionConfig, ConnectionState, TerminalLogEntry, VehicleProfile, VinDecodedMetadata } from '../types/obd';
 import { TerminalLogViewer } from '../components/TerminalLogViewer';
 import { CanBusSniffer } from '../components/CanBusSniffer';
+import { DownloadAppCard } from '../components/PWAInstallButton';
 import { VinDecoderService, PRESET_VINS } from '../services/vinDecoderService';
 import { sharedElmClient } from '../services/ELM327Client';
 import {
@@ -742,6 +743,9 @@ export const ConnectView: React.FC<ConnectViewProps> = ({
           )}
         </div>
       )}
+
+      {/* Download App to Phone Card (hidden automatically when installed) */}
+      <DownloadAppCard />
     </div>
   );
 };

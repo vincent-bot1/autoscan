@@ -70,6 +70,7 @@ interface BleDeviceLike {
   name?: string;
   gatt?: BleServerLike;
   addEventListener: (type: string, listener: () => void) => void;
+  removeEventListener?: (type: string, listener: () => void) => void;
 }
 
 export class ElmBleTransport {
@@ -77,12 +78,13 @@ export class ElmBleTransport {
   private writeChar: BleCharacteristicLike | null = null;
   private notifyChar: BleCharacteristicLike | null = null;
   private onChunk: ((chunk: string) => void) | null = null;
+  private boundDisconnectHandler: (() => void) | null = null;
   private decoder = new TextDecoder('ascii');
   private encoder = new TextEncoder();
   private boundNotifyHandler = (event: { target?: { value?: DataView } }) => {
     const view = event?.target?.value;
     if (!view || !this.onChunk) return;
-    const text = this.decoder.decode(view);
+    const text = this.decoder.decode(view, { stream: true });
     if (text) this.onChunk(text);
   };
 
@@ -115,6 +117,11 @@ export class ElmBleTransport {
 
     if (!device.gatt) {
       throw new Error('Selected Bluetooth device does not expose a GATT server.');
+    }
+
+    // Release any previous connection/listeners before binding a new session
+    if (this.device || this.notifyChar || this.writeChar) {
+      this.disconnect();
     }
 
     const server = await device.gatt.connect();
@@ -169,10 +176,24 @@ export class ElmBleTransport {
     }
 
     this.onChunk = onChunk;
-    await notifyChar.startNotifications();
-    notifyChar.addEventListener('characteristicvaluechanged', this.boundNotifyHandler);
+    try {
+      await notifyChar.startNotifications();
+      notifyChar.addEventListener('characteristicvaluechanged', this.boundNotifyHandler);
+    } catch (err) {
+      this.onChunk = null;
+      try {
+        notifyChar.removeEventListener('characteristicvaluechanged', this.boundNotifyHandler);
+      } catch {
+        // Non-fatal cleanup
+      }
+      server.disconnect();
+      throw err instanceof Error
+        ? err
+        : new Error('Failed to start BLE notifications on ELM327 adapter.');
+    }
 
     if (onDisconnected) {
+      this.boundDisconnectHandler = onDisconnected;
       device.addEventListener('gattserverdisconnected', onDisconnected);
     }
 
@@ -192,11 +213,22 @@ export class ElmBleTransport {
     for (let i = 0; i < payload.length; i += chunkSize) {
       const slice = payload.slice(i, i + chunkSize);
       if (this.writeChar.properties.writeWithoutResponse && typeof this.writeChar.writeValueWithoutResponse === 'function') {
-        await this.writeChar.writeValueWithoutResponse(slice);
+        try {
+          await this.writeChar.writeValueWithoutResponse(slice);
+        } catch (err) {
+          if (typeof this.writeChar.writeValue === 'function') {
+            await this.writeChar.writeValue(slice);
+          } else {
+            throw err;
+          }
+        }
       } else if (typeof this.writeChar.writeValue === 'function') {
         await this.writeChar.writeValue(slice);
       } else {
         throw new Error('BLE characteristic does not support write operations.');
+      }
+      if (i + chunkSize < payload.length) {
+        await new Promise(resolve => setTimeout(resolve, 10));
       }
     }
   }
@@ -205,6 +237,9 @@ export class ElmBleTransport {
     try {
       if (this.notifyChar) {
         this.notifyChar.removeEventListener('characteristicvaluechanged', this.boundNotifyHandler);
+      }
+      if (this.device && this.boundDisconnectHandler && typeof this.device.removeEventListener === 'function') {
+        this.device.removeEventListener('gattserverdisconnected', this.boundDisconnectHandler);
       }
       if (this.device?.gatt?.connected) {
         this.device.gatt.disconnect();
@@ -215,6 +250,7 @@ export class ElmBleTransport {
       this.device = null;
       this.writeChar = null;
       this.notifyChar = null;
+      this.boundDisconnectHandler = null;
       this.onChunk = null;
     }
   }
@@ -246,6 +282,10 @@ export class ElmSerialTransport {
   ): Promise<string> {
     if (!isWebSerialSupported()) {
       throw new Error('Web Serial USB is not available on this browser. Use desktop Chrome/Edge or switch to Wi-Fi TCP mode.');
+    }
+
+    if (this.port || this.writer || this.reader) {
+      await this.disconnect();
     }
 
     const serial = (navigator as unknown as {
